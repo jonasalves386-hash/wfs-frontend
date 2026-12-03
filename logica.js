@@ -91,6 +91,16 @@ function serviceCell(status, text = '') {
   return `<td class="cell-svc"><div class="chip chip-text ${chipClass}">${html}</div></td>`;
 }
 
+// Nome completo de pessoa ("HENRIQUE AMORIM - TE029") fica só com o primeiro
+// nome e o complemento ("HENRIQUE - TE029") para caber no quadro.
+function shortPersonName(value) {
+  const name = String(value || '').trim();
+  const split = name.lastIndexOf(' - ');
+  const person = split > 0 ? name.slice(0, split) : name;
+  const suffix = split > 0 ? name.slice(split) : '';
+  return `${person.split(/\s+/)[0] || ''}${suffix}`;
+}
+
 // Remove só na tela o prefixo inicial "LA" (LA1300 → 1300); o valor original
 // continua no estado, no cache e nos cruzamentos.
 function displayFlightNumber(value) {
@@ -120,11 +130,11 @@ function render() {
     },
     LIMPEZA: (flight) => {
       const status = PanelRules.limpezaStatus(flight, nowMs);
-      return serviceCell(status, status === 'blue' || status === 'green' ? flight.limpeza?.leaderName : '');
+      return serviceCell(status, status === 'blue' || status === 'green' ? shortPersonName(flight.limpeza?.leaderName) : '');
     },
     'REST.': (flight) => {
       const status = PanelRules.restStatus(flight, nowMs);
-      return serviceCell(status, status === 'blue' ? flight.rest?.operatorName : '');
+      return serviceCell(status, status === 'blue' ? shortPersonName(flight.rest?.operatorName) : '');
     },
     // ESCADA e CONVEYOR: checklist da Fonia (verde confirmado, alerta pelo ETA).
     ESCADA: (flight) => serviceCell(PanelRules.equipmentStatus(flight.stairs, flight, nowMs)),

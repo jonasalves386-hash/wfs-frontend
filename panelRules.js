@@ -36,9 +36,10 @@
       .slice(0, MAX_FLIGHTS);
   }
 
+  // Pendente: amarelo <= 10 min, vermelho piscando <= 5 min (vale para todas as linhas).
   function pendingStatus(minutes) {
     if (minutes <= 5) return 'red';
-    if (minutes <= 15) return 'yellow';
+    if (minutes <= 10) return 'yellow';
     return 'gray';
   }
 
@@ -55,15 +56,12 @@
     return pendingStatus(minutesUntil(flight.eta, nowMs));
   }
 
-  // REST.: azul escalado; sem escala, amarelo piscando a <= 5 min, vermelho
-  // piscando com o ETA zerado; cinza antes disso e para voo sem registro.
+  // REST.: azul escalado; sem escala, amarelo <= 10 min e vermelho piscando
+  // <= 5 min; cinza antes disso e para voo sem registro.
   function restStatus(flight, nowMs = Date.now()) {
     if (notIntegrated(flight.rest)) return 'gray';
     if (flight.rest?.assigned) return 'blue';
-    const minutes = minutesUntil(flight.eta, nowMs);
-    if (minutes <= 0) return 'red';
-    if (minutes <= 5) return 'yellow-blink';
-    return 'gray';
+    return pendingStatus(minutesUntil(flight.eta, nowMs));
   }
 
   // ESCADA/CONVEYOR: verde confirmado; pendente amarelo <= 10 min e vermelho
