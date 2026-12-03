@@ -77,6 +77,18 @@
     return 'gray';
   }
 
+  // LIMPEZA (padrão do Painel Wide): verde limpeza encerrada; azul líder
+  // escalada; sem escala, amarelo <= 10 min e vermelho piscando <= 5 min.
+  function limpezaStatus(flight, nowMs = Date.now()) {
+    if (notIntegrated(flight.limpeza)) return 'gray';
+    if (flight.limpeza?.completed) return 'green';
+    if (flight.limpeza?.assigned) return 'blue';
+    const minutes = minutesUntil(flight.eta, nowMs);
+    if (minutes <= 5) return 'red';
+    if (minutes <= 10) return 'yellow';
+    return 'gray';
+  }
+
   function smartFuelStatus(flight, nowMs = Date.now()) {
     if (notIntegrated(flight.smartFuel)) return 'gray';
     if (flight.smartFuel?.completed) return 'green';
@@ -95,5 +107,6 @@
     restStatus,
     smartFuelStatus,
     equipmentStatus,
+    limpezaStatus,
   };
 }));

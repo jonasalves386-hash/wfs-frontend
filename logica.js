@@ -4,7 +4,9 @@ const API_URL = `${API_BASE_URL}/chegadas/voos`;
 const POLL_MS = 60000;
 const REQUEST_TIMEOUT_MS = 125000;
 const STORAGE_KEY = 'wfs-chegadas:last-valid-flights';
-const ROWS = ['VOO', 'ORIGEM', 'ETA', 'TEMPO', 'BOX', 'FONIA', 'LIMPEZA', 'REST.', 'ESCADA', 'CONVEYOR'];
+// Linhas de informação e de serviço; entre elas vai a faixa vermelha do padrão Wide.
+const INFO_ROWS = ['ORIGEM', 'ETA', 'TEMPO', 'BOX'];
+const SERVICE_ROWS = ['FONIA', 'LIMPEZA', 'REST.', 'ESCADA', 'CONVEYOR'];
 
 function loadStoredFlights() {
   try {
@@ -54,28 +56,39 @@ function formatRemaining(minutes) {
   return '1h';
 }
 
+// Cores do TEMPO no padrão do Painel Wide.
 function timeClass(minutes) {
-  if (minutes <= 5) return 'time-critical';
-  if (minutes <= 15) return 'time-warning';
-  return 'time-normal';
+  if (minutes <= 0) return 't-atrasado';
+  if (minutes <= 15) return 't-urgente';
+  if (minutes <= 30) return 't-alerta';
+  return 't-normal';
 }
+
+// Cor da regra (panelRules) → quadro Andon do padrão Wide.
+const CHIP_CLASS = {
+  gray: 'chip-cinza',
+  blue: 'chip-azul',
+  green: 'chip-verde',
+  yellow: 'chip-amarelo',
+  'yellow-blink': 'chip-amarelo-piscando',
+  red: 'chip-vermelho',
+};
 
 function infoCell(value, extraClass = '') {
   return `<td class="cell-info ${extraClass}">${escapeHtml(value)}</td>`;
 }
 
-function statusCell(status, text = '', extraClass = '') {
-  return `<td class="cell-status status-${status} ${extraClass}">${escapeHtml(text)}</td>`;
-}
-
-// Nome da equipe ("NOVEMBER - T3"): com muitas colunas quebra em duas linhas
-// ("NOVEMBER" / "- T3") em vez de cortar; com espaço sobrando fica em uma linha.
-function teamCell(status, teamName, extraClass = '') {
-  const name = String(teamName || '');
+// Quadro de serviço: célula inteira colorida. Com nome (equipe, operador,
+// conveyor), o texto aparece dentro da cor e quebra em duas linhas
+// ("NOVEMBER" / "- T3") em vez de cortar.
+function serviceCell(status, text = '') {
+  const name = String(text || '');
+  const chipClass = CHIP_CLASS[status] || CHIP_CLASS.gray;
+  if (!name) return `<td class="cell-svc"><div class="chip ${chipClass}"></div></td>`;
   const split = name.lastIndexOf(' - ');
   const parts = split > 0 ? [name.slice(0, split), name.slice(split + 1)] : [name];
   const html = parts.map((part) => `<span class="team-part">${escapeHtml(part)}</span>`).join(' ');
-  return `<td class="cell-status cell-team status-${status} ${extraClass}">${name ? html : ''}</td>`;
+  return `<td class="cell-svc"><div class="chip chip-text ${chipClass}">${html}</div></td>`;
 }
 
 // Remove só na tela o prefixo inicial "LA" (LA1300 → 1300); o valor original
@@ -85,49 +98,59 @@ function displayFlightNumber(value) {
   return /^la/i.test(text) ? text.slice(2) : text;
 }
 
-function buildRow(label, cells) {
-  const tag = label === 'VOO' ? 'th' : 'td';
-  return `<tr><${tag} class="row-label" scope="row">${label}</${tag}>${cells}</tr>`;
-}
-
 function render() {
   const nowMs = Date.now();
   const flights = PanelRules.visibleFlights(lastValidFlights, nowMs);
   document.getElementById('cnt-total').textContent = String(flights.length);
 
-  const values = {
-    VOO: flights.map((flight) => {
-      const label = displayFlightNumber(flight.flightNumber);
-      // Identificadores longos (ex.: XLA1300) usam fonte menor para caber na coluna.
-      const longClass = label.length > 5 ? ' flight-number-long' : '';
-      return `<th class="flight-number${longClass}" scope="col">${escapeHtml(label)}</th>`;
-    }).join(''),
-    ORIGEM: flights.map((flight) => infoCell(flight.origin)).join(''),
-    ETA: flights.map((flight) => infoCell(formatEta(flight.eta))).join(''),
-    TEMPO: flights.map((flight) => {
+  const info = {
+    ORIGEM: (flight) => infoCell(flight.origin),
+    ETA: (flight) => infoCell(formatEta(flight.eta)),
+    TEMPO: (flight) => {
       const minutes = PanelRules.minutesUntil(flight.eta, nowMs);
-      return infoCell(formatRemaining(minutes), `cell-time ${timeClass(minutes)}`);
-    }).join(''),
-    BOX: flights.map((flight) => infoCell(flight.box)).join(''),
-    FONIA: flights.map((flight) => {
-      const status = PanelRules.foniaStatus(flight, nowMs);
-      const teamName = status === 'blue' || status === 'green' ? flight.fonia?.teamName : '';
-      return teamCell(status, teamName, 'cell-fonia');
-    }).join(''),
-    LIMPEZA: flights.map(() => statusCell('gray')).join(''),
-    'REST.': flights.map((flight) => {
-      const status = PanelRules.restStatus(flight, nowMs);
-      return teamCell(status, status === 'blue' ? flight.rest?.operatorName : '');
-    }).join(''),
-    // ESCADA e CONVEYOR: checklist da Fonia (verde confirmado, alerta pelo ETA).
-    ESCADA: flights.map((flight) => statusCell(PanelRules.equipmentStatus(flight.stairs, flight, nowMs))).join(''),
-    CONVEYOR: flights.map((flight) => {
-      const status = PanelRules.equipmentStatus(flight.conveyor, flight, nowMs);
-      return statusCell(status, status === 'green' ? flight.conveyor.label : '');
-    }).join(''),
+      return infoCell(formatRemaining(minutes), `cell-tempo ${timeClass(minutes)}`);
+    },
+    BOX: (flight) => infoCell(flight.box),
   };
 
-  document.getElementById('painel').innerHTML = ROWS.map((label) => buildRow(label, values[label])).join('');
+  const services = {
+    FONIA: (flight) => {
+      const status = PanelRules.foniaStatus(flight, nowMs);
+      return serviceCell(status, status === 'blue' || status === 'green' ? flight.fonia?.teamName : '');
+    },
+    LIMPEZA: (flight) => {
+      const status = PanelRules.limpezaStatus(flight, nowMs);
+      return serviceCell(status, status === 'blue' || status === 'green' ? flight.limpeza?.leaderName : '');
+    },
+    'REST.': (flight) => {
+      const status = PanelRules.restStatus(flight, nowMs);
+      return serviceCell(status, status === 'blue' ? flight.rest?.operatorName : '');
+    },
+    // ESCADA e CONVEYOR: checklist da Fonia (verde confirmado, alerta pelo ETA).
+    ESCADA: (flight) => serviceCell(PanelRules.equipmentStatus(flight.stairs, flight, nowMs)),
+    CONVEYOR: (flight) => {
+      const status = PanelRules.equipmentStatus(flight.conveyor, flight, nowMs);
+      return serviceCell(status, status === 'green' ? flight.conveyor.label : '');
+    },
+  };
+
+  const voos = flights.map((flight) => {
+    const label = displayFlightNumber(flight.flightNumber);
+    // Identificadores longos (ex.: XLA1300) usam fonte menor para caber na coluna.
+    const longClass = label.length > 5 ? ' col-voo-long' : '';
+    return `<th class="col-voo${longClass}" scope="col">${escapeHtml(label)}</th>`;
+  }).join('');
+
+  const rows = [`<tr><th class="row-label" scope="row">VOO</th>${voos}</tr>`];
+  INFO_ROWS.forEach((label) => {
+    rows.push(`<tr><td class="row-label">${label}</td>${flights.map(info[label]).join('')}</tr>`);
+  });
+  rows.push(`<tr class="sep-row"><td></td>${flights.map(() => '<td></td>').join('')}</tr>`);
+  SERVICE_ROWS.forEach((label) => {
+    rows.push(`<tr><td class="row-label">${label}</td>${flights.map(services[label]).join('')}</tr>`);
+  });
+
+  document.getElementById('painel').innerHTML = rows.join('');
 }
 
 function updateClock() {
@@ -171,6 +194,12 @@ function normalizeFlight(raw) {
       required: raw.conveyor?.required === true ? true : raw.conveyor?.required === false ? false : null,
       confirmed: raw.conveyor?.confirmed === true,
       label: String(raw.conveyor?.label || ''),
+    },
+    limpeza: {
+      integrated: raw.limpeza?.integrated === true,
+      assigned: Boolean(raw.limpeza?.assigned),
+      completed: Boolean(raw.limpeza?.completed),
+      leaderName: String(raw.limpeza?.leaderName || ''),
     },
     rest: {
       integrated: raw.rest?.integrated === true,
