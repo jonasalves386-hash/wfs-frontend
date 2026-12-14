@@ -49,10 +49,17 @@
     return service?.integrated === false;
   }
 
+  // FONIA: verde na posição; azul escalada. Com o tempo zerado, equipe escalada
+  // que ainda não marcou "na posição" pisca vermelho (com o nome) para cobrar a
+  // sinalização. Traslado não tem "na posição" e fica azul.
   function foniaStatus(flight, nowMs = Date.now()) {
     if (notIntegrated(flight.fonia)) return 'gray';
-    if (flight.fonia?.teamName && flight.fonia.inPosition) return 'green';
-    if (flight.fonia?.teamName) return 'blue';
+    const teamName = flight.fonia?.teamName;
+    if (teamName && flight.fonia.inPosition) return 'green';
+    if (teamName) {
+      const traslado = /^TRASLADO\b/i.test(String(teamName).trim());
+      return !traslado && minutesUntil(flight.eta, nowMs) <= 0 ? 'red' : 'blue';
+    }
     return pendingStatus(minutesUntil(flight.eta, nowMs));
   }
 

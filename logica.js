@@ -126,7 +126,8 @@ function render() {
   const services = {
     FONIA: (flight) => {
       const status = PanelRules.foniaStatus(flight, nowMs);
-      return serviceCell(status, status === 'blue' || status === 'green' ? flight.fonia?.teamName : '');
+      // Equipe escalada aparece no quadro em azul, verde ou no vermelho de cobrança.
+      return serviceCell(status, status === 'gray' || status === 'yellow' ? '' : flight.fonia?.teamName);
     },
     LIMPEZA: (flight) => {
       const status = PanelRules.limpezaStatus(flight, nowMs);
